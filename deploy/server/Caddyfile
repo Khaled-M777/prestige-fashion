@@ -1,0 +1,36 @@
+# الدومين بييجي من ملف .env (DOMAIN=pos.example.com). شهادة HTTPS بتتعمل وتتجدد لوحدها.
+{$DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	request_body {
+		max_size 25MB
+	}
+
+	# الـ API (Laravel)
+	handle /api/* {
+		root * /var/www/html/public
+		php_fastcgi app:9000
+	}
+
+	# الواجهة (React): أي مسار مش ملف بيرجع index.html
+	handle {
+		root * /srv/web
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /assets/*
+		header @pages Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# مواقع إضافية على نفس السيرفر (موقع المحل): deploy-site.sh بيكتب ملفها هنا
+import /etc/caddy/sites/*.caddy

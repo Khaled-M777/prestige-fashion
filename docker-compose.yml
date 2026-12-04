@@ -1,0 +1,65 @@
+services:
+  app:
+    build:
+      context: ./docker/php
+    container_name: pos_app
+    working_dir: /var/www/html
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - pos
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: pos_nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./src:/var/www/html
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+    networks:
+      - pos
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: pos_postgres
+    environment:
+      POSTGRES_DB: ${DB_DATABASE:-pos}
+      POSTGRES_USER: ${DB_USERNAME:-pos}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secret}
+    ports:
+      - "5433:5432"
+    volumes:
+      - pos_pgdata:/var/lib/postgresql/data
+    networks:
+      - pos
+
+  redis:
+    image: redis:7-alpine
+    container_name: pos_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - pos_redisdata:/data
+    networks:
+      - pos
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: pos_mailpit
+    ports:
+      - "8025:8025"
+    networks:
+      - pos
+
+volumes:
+  pos_pgdata:
+  pos_redisdata:
+
+networks:
+  pos:
+    driver: bridge

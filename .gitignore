@@ -1,0 +1,20 @@
+.env
+.DS_Store
+*.log
+
+# ---- added when the project went to GitHub (secrets and machine-made files stay out) ----
+.env
+.env.*
+!.env.example
+*.bak
+*.save
+deploy/deploy.conf
+*.sqlite
+*.sqlite-journal
+node_modules/
+vendor/
+dist/
+web.new/
+*.zip
+*.sql
+*.sql.gz

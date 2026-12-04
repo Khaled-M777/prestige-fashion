@@ -1,0 +1,15 @@
+.env
+.env.*
+vendor/
+node_modules/
+tests/
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+storage/app/*
+bootstrap/cache/*.php
+public/storage
+public/hot
+.phpunit.result.cache
+.phpunit.cache/

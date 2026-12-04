@@ -1,0 +1,136 @@
+# التشغيل على السيرفر (الإنتاج). بيتنسخ لـ /opt/fashion-pos بسكريبت deploy.sh
+# Caddy قدام كل حاجة: HTTPS تلقائي، الواجهة على /، والـ API على /api
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy-sites:/etc/caddy/sites:ro
+      - ./web:/srv/web:ro
+      - ./src/public:/var/www/html/public:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+    networks: [pos]
+
+  app:
+    build: ./docker/php
+    restart: unless-stopped
+    working_dir: /var/www/html
+    volumes:
+      - ./src:/var/www/html
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks: [pos]
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${DB_DATABASE}
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME} -d ${DB_DATABASE}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks: [pos]
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    networks: [pos]
+
+  # موقع المحل (Node.js). بيشتغل بس لما تنشره بـ deploy-site.sh من فولدر الموقع
+  site:
+    profiles: ["site"]
+    build: ./site
+    restart: unless-stopped
+    volumes:
+      - ./site/BACKEND/.env:/app/BACKEND/.env:ro
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [pos]
+
+  # داتابيز الموقع (MongoDB) على نفس السيرفر: مش مفتوحة على النت، والموقع بس اللي بيكلمها
+  mongo:
+    profiles: ["site"]
+    image: mongo:7
+    restart: unless-stopped
+    command: ["--wiredTigerCacheSizeGB", "0.25", "--quiet"]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: samy
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?MONGO_PASSWORD missing}
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    networks: [pos]
+
+  # نسخة احتياطية من داتابيز الموقع كل يوم الساعة 4:30 الفجر (بتوقيت مصر) في نفس فولدر backups
+  mongo-backup:
+    profiles: ["site"]
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_URI: mongodb://samy:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      KEEP_DAYS: "14"
+    volumes:
+      - ./backups:/backups
+      - ./mongo-backup.sh:/mongo-backup.sh:ro
+    entrypoint: ["/bin/bash", "/mongo-backup.sh", "loop"]
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks: [pos]
+
+  # نسخة احتياطية من الداتابيز كل يوم الساعة 4 الفجر (بتوقيت مصر)، وبيحتفظ بآخر 14 يوم
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${DB_USERNAME}
+      PGPASSWORD: ${DB_PASSWORD}
+      PGDATABASE: ${DB_DATABASE}
+      KEEP_DAYS: "14"
+    volumes:
+      - ./backups:/backups
+      - ./backup.sh:/backup.sh:ro
+    entrypoint: ["/bin/sh", "-c", "echo '0 1 * * * /bin/sh /backup.sh >> /backups/backup.log 2>&1' > /etc/crontabs/root && exec crond -f -l 8"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [pos]
+
+volumes:
+  pgdata:
+  redisdata:
+  mongodata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  pos:
